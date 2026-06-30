@@ -1,0 +1,909 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Round Builder — Puck Game Engine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  /* ===========================================================
+     DESIGN TOKENS — chrome stays near-monochrome ink + slate;
+     the only saturated colour comes from the puck colours, because
+     in this product the pucks ARE the colour. One indigo accent
+     marks interactive things.
+     =========================================================== */
+  :root {
+    --ink:#0F1117; --panel:#171A22; --panel-2:#1E222C; --line:#2A2F3A;
+    --slate:#C9CFDB; --slate-dim:#7B8494; --slate-faint:#525A68;
+    --accent:#6E8BFF; --accent-dim:#2E3554; --good:#46E0A0; --warn:#F5B14C; --bad:#F0584E;
+    --radius:14px; --mono:'IBM Plex Mono',ui-monospace,monospace; --disp:'Space Grotesk',system-ui,sans-serif;
+  }
+  * { box-sizing:border-box; }
+  html { -webkit-text-size-adjust:100%; }
+  body {
+    margin:0; background:var(--ink); color:var(--slate); font-family:var(--disp); line-height:1.45;
+    background-image:radial-gradient(1200px 600px at 80% -10%, #1a2030 0%, transparent 60%);
+    -webkit-user-select:none; user-select:none;
+  }
+  header {
+    display:flex; align-items:center; justify-content:space-between; gap:16px; flex-wrap:wrap;
+    padding:20px clamp(16px,4vw,40px); border-bottom:1px solid var(--line);
+  }
+  .brand { display:flex; align-items:center; gap:14px; }
+  .brand .dot { width:34px; height:34px; border-radius:50%;
+    background:radial-gradient(circle at 35% 30%, #9db0ff, var(--accent) 55%, #3a47a8);
+    box-shadow:0 0 0 1px #ffffff14, 0 0 22px #6e8bff66; flex:none; }
+  .brand h1 { font-size:17px; font-weight:600; letter-spacing:-0.01em; margin:0; }
+  .brand p { margin:1px 0 0; font-size:12.5px; color:var(--slate-dim); }
+  .ble-btn { font-family:var(--disp); font-size:13.5px; font-weight:600; color:var(--ink);
+    background:var(--accent); border:none; border-radius:10px; padding:10px 16px; cursor:pointer;
+    display:inline-flex; align-items:center; gap:8px; transition:filter .15s, transform .05s; }
+  .ble-btn:hover { filter:brightness(1.08); }
+  .ble-btn:active { transform:translateY(1px); }
+  .ble-btn::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--ink); opacity:.55; }
+
+  main { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.05fr); gap:clamp(16px,2.5vw,28px);
+    padding:clamp(16px,3vw,32px) clamp(16px,4vw,40px) 64px; max-width:1320px; margin:0 auto; align-items:start; }
+  @media (max-width:900px){ main { grid-template-columns:1fr; } }
+
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); overflow:hidden; }
+  .card + .card { margin-top:20px; }
+  .card-h { padding:14px 18px; border-bottom:1px solid var(--line);
+    display:flex; align-items:baseline; justify-content:space-between; gap:10px; }
+  .card-h h2 { margin:0; font-size:12px; font-weight:600; letter-spacing:0.09em; text-transform:uppercase; color:var(--slate-dim); }
+  .card-h .hint { font-size:11.5px; color:var(--slate-faint); font-family:var(--mono); }
+  .card-body { padding:18px; }
+  #previewBody { position:relative; }
+
+  /* builder dims while a round is live */
+  #builder.locked { opacity:.45; pointer-events:none; filter:grayscale(.3); transition:opacity .2s; }
+
+  .field { margin-bottom:20px; }
+  .field:last-child { margin-bottom:0; }
+  .field > label:not(.toggle) { display:block; font-size:12.5px; font-weight:500; color:var(--slate); margin-bottom:8px; }
+  .field .sub { color:var(--slate-faint); font-weight:400; margin-left:6px; font-size:11.5px; }
+
+  .seg { display:flex; flex-wrap:wrap; gap:6px; }
+  .seg button { font-family:var(--disp); font-size:13px; font-weight:500; color:var(--slate-dim);
+    background:var(--panel-2); border:1px solid var(--line); border-radius:9px; padding:8px 12px; cursor:pointer; transition:all .14s; }
+  .seg button:hover { color:var(--slate); border-color:#3a4150; }
+  .seg button[aria-pressed="true"] { color:#fff; background:var(--accent-dim); border-color:var(--accent); box-shadow:inset 0 0 0 1px #6e8bff55; }
+
+  .stepper { display:inline-flex; border:1px solid var(--line); border-radius:9px; overflow:hidden; background:var(--panel-2); }
+  .stepper button { width:34px; border:none; background:transparent; color:var(--slate-dim); font-size:17px; cursor:pointer; font-family:var(--mono); }
+  .stepper button:hover { color:var(--accent); background:#ffffff08; }
+  .stepper .val { min-width:48px; text-align:center; align-self:center; font-family:var(--mono); font-size:14px; color:var(--slate); font-weight:500; }
+  .row { display:flex; align-items:center; gap:10px; }
+
+  select, input[type="number"] { font-family:var(--mono); font-size:13.5px; color:var(--slate);
+    background:var(--panel-2); border:1px solid var(--line); border-radius:9px; padding:9px 11px; width:100%; }
+  input[type="number"] { width:96px; }
+  .units { font-family:var(--mono); font-size:12px; color:var(--slate-faint); }
+
+  .swatches { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .swatch { width:30px; height:30px; border-radius:8px; cursor:pointer; border:1px solid #ffffff1a; padding:0; }
+  .swatch[aria-pressed="true"] { box-shadow:0 0 0 2px var(--ink), 0 0 0 4px var(--accent); }
+  .swatch.multi[aria-pressed="true"] { box-shadow:0 0 0 2px var(--ink), 0 0 0 4px var(--good); }
+
+  .toggle { display:inline-flex; align-items:center; gap:10px; cursor:pointer; }
+  .toggle input { display:none; }
+  .track { flex:none; width:40px; height:22px; border-radius:999px; background:var(--panel-2); border:1px solid var(--line); position:relative; transition:background .15s; }
+  .track::after { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:var(--slate-dim); transition:transform .15s, background .15s; }
+  .toggle input:checked + .track { background:var(--accent-dim); border-color:var(--accent); }
+  .toggle input:checked + .track::after { transform:translateX(18px); background:var(--accent); }
+
+  .logic-only { display:none; }
+  .logic-only.show { display:block; }
+
+  /* ---------- scoreboard ---------- */
+  .scorestrip { display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-bottom:16px; }
+  .stat { flex:1; min-width:58px; background:var(--panel-2); border:1px solid var(--line); border-radius:10px; padding:8px 6px; text-align:center; }
+  .stat .v { font-family:var(--mono); font-size:17px; font-weight:600; color:var(--slate); line-height:1.1; }
+  .stat .v.good { color:var(--good); } .stat .v.warn { color:var(--warn); } .stat .v.bad { color:var(--bad); }
+  .stat .k { font-size:9px; text-transform:uppercase; letter-spacing:.07em; color:var(--slate-faint); margin-top:3px; }
+
+  /* ---------- puck ring ---------- */
+  .stage { position:relative; width:100%; aspect-ratio:1/1; max-width:380px; margin:0 auto; touch-action:manipulation; }
+  .puck { position:absolute; width:14%; aspect-ratio:1; border-radius:50%; transform:translate(-50%,-50%);
+    background:#20242e; border:1px solid #313846; display:flex; align-items:center; justify-content:center;
+    font-family:var(--mono); font-size:11px; color:var(--slate-faint);
+    transition:background .12s, box-shadow .12s, color .12s, border-color .12s; }
+  .puck.lit { color:#0c0f16; font-weight:600; border-color:#ffffff44; }
+  .puck.clickable { cursor:pointer; }
+  .puck.flash-good { animation:fg .35s ease; }
+  .puck.flash-bad  { animation:fb .3s ease; }
+  @keyframes fg { 0%{ box-shadow:0 0 0 7px #46e0a077, 0 0 22px #46e0a0; } 100%{ box-shadow:0 0 18px #46e0a0aa; } }
+  @keyframes fb { 0%,100%{ transform:translate(-50%,-50%); } 25%{ transform:translate(-54%,-50%); } 75%{ transform:translate(-46%,-50%); } }
+
+  .hub { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:42%; aspect-ratio:1;
+    border-radius:50%; background:var(--panel-2); border:1px solid var(--line);
+    display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:8px; pointer-events:none; }
+  .hub .big { font-family:var(--mono); font-size:20px; font-weight:600; color:var(--slate); }
+  .hub .small { font-size:10.5px; color:var(--slate-dim); letter-spacing:.04em; margin-top:2px; max-width:90%; }
+
+  .cd-wrap { height:5px; background:var(--panel-2); border-radius:999px; overflow:hidden; margin:16px auto 0; max-width:380px; }
+  .cd-bar { height:100%; width:100%; background:linear-gradient(90deg,var(--accent),#9db0ff); border-radius:999px; }
+
+  .legend { display:flex; gap:16px; justify-content:center; margin-top:14px; font-size:11.5px; color:var(--slate-dim); }
+  .legend span { display:inline-flex; align-items:center; gap:6px; }
+  .legend i { width:9px; height:9px; border-radius:50%; display:inline-block; }
+  .stage-actions { display:flex; gap:10px; justify-content:center; margin-top:18px; }
+  .play-btn { font-family:var(--disp); font-size:14px; font-weight:600; color:var(--ink); background:var(--accent);
+    border:none; border-radius:10px; padding:11px 24px; cursor:pointer; transition:filter .15s; }
+  .play-btn:hover { filter:brightness(1.08); }
+  .ghost-btn { font-family:var(--disp); font-size:13px; font-weight:500; color:var(--slate);
+    background:var(--panel-2); border:1px solid var(--line); border-radius:9px; padding:9px 15px; cursor:pointer; transition:all .14s; }
+  .ghost-btn:hover { border-color:var(--accent); color:#fff; }
+
+  /* ---------- summary overlay ---------- */
+  .summary[hidden] { display:none !important; }
+  .summary { position:absolute; inset:0; background:#0b0d13f2; border-radius:var(--radius);
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; padding:24px; text-align:center; }
+  .summary h3 { margin:0 0 6px; font-size:12px; letter-spacing:.12em; text-transform:uppercase; color:var(--slate-dim); }
+  .summary .score { font-family:var(--mono); font-size:50px; font-weight:700; color:var(--accent); line-height:1; }
+  .summary .grid { display:grid; grid-template-columns:repeat(3,minmax(70px,1fr)); gap:14px 20px; margin:18px 0 20px; }
+  .summary .grid b { font-family:var(--mono); font-size:19px; font-weight:600; color:var(--slate); }
+  .summary .grid small { display:block; font-size:9.5px; text-transform:uppercase; letter-spacing:.06em; color:var(--slate-faint); margin-top:4px; font-weight:400; }
+
+  /* ---------- JSON ---------- */
+  .tabs { display:flex; gap:4px; }
+  .tabs button { font-family:var(--mono); font-size:11.5px; color:var(--slate-dim); background:transparent;
+    border:1px solid transparent; border-radius:7px; padding:5px 10px; cursor:pointer; }
+  .tabs button[aria-pressed="true"] { color:var(--slate); background:var(--panel-2); border-color:var(--line); }
+  pre.json { margin:0; padding:18px; overflow-x:auto; font-family:var(--mono); font-size:12.5px; line-height:1.7;
+    background:#0c0e14; color:var(--slate); max-height:380px; -webkit-user-select:text; user-select:text; }
+  pre.json::-webkit-scrollbar { height:8px; width:8px; }
+  pre.json::-webkit-scrollbar-thumb { background:#2a2f3a; border-radius:8px; }
+  .tok-key{color:#9db0ff;} .tok-str{color:#46e0a0;} .tok-num{color:#f5b14c;}
+  .tok-bool{color:#d98cff;} .tok-punc{color:var(--slate-faint);} .tok-cmt{color:#5a6373; font-style:italic;}
+  .copy-row { display:flex; align-items:center; justify-content:space-between; padding:10px 18px; border-top:1px solid var(--line); background:var(--panel); }
+  .copy-row .size { font-family:var(--mono); font-size:11.5px; color:var(--slate-faint); }
+
+  .note { font-size:12.5px; color:var(--slate-dim); line-height:1.6; }
+  .note code { font-family:var(--mono); color:var(--accent); font-size:12px; }
+  details { border-top:1px solid var(--line); }
+  details summary { cursor:pointer; padding:13px 18px; font-size:12px; font-weight:600; letter-spacing:.08em;
+    text-transform:uppercase; color:var(--slate-dim); list-style:none; }
+  details summary::-webkit-details-marker { display:none; }
+  details summary::after { content:"  +"; font-family:var(--mono); color:var(--slate-faint); }
+  details[open] summary::after { content:"  −"; }
+
+  #toast { position:fixed; bottom:24px; left:50%; transform:translate(-50%,20px); background:var(--panel);
+    border:1px solid var(--accent); color:var(--slate); font-size:13px; padding:11px 18px; border-radius:10px;
+    font-weight:500; opacity:0; pointer-events:none; transition:opacity .2s, transform .2s; box-shadow:0 10px 40px #0008; z-index:50; }
+  #toast.show { opacity:1; transform:translate(-50%,0); }
+  #toast .rt { color:var(--good); font-family:var(--mono); }
+
+  /* ---------- fullscreen game ---------- */
+  #gameScreen { position:fixed; inset:0; z-index:100;
+    background:radial-gradient(900px 600px at 50% -8%, #1a2030, var(--ink) 70%);
+    display:flex; flex-direction:column;
+    padding:max(10px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(14px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left)); }
+  #gameScreen[hidden] { display:none !important; }
+  .fs-top { display:flex; align-items:center; gap:10px; padding:4px 4px 0; }
+  .fs-stats { display:flex; gap:6px; flex:1; min-width:0; overflow-x:auto; scrollbar-width:none; }
+  .fs-stats::-webkit-scrollbar { display:none; }
+  .fs-stats .stat { flex:0 0 auto; min-width:54px; padding:7px 11px; }
+  .fs-exit { flex:none; width:46px; height:46px; border-radius:13px; border:1px solid var(--line);
+    background:var(--panel-2); color:var(--slate); font-size:20px; cursor:pointer; display:flex; align-items:center; justify-content:center; }
+  .fs-exit:hover { border-color:var(--bad); color:var(--bad); }
+  .fs-body { flex:1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:22px; min-height:0; }
+  #fsStage { position:relative; width:min(94vw,62vh); aspect-ratio:1; max-width:540px; }
+  #fsStage .puck { width:16%; font-size:13px; }
+  #fsStage .hub .big { font-size:clamp(20px,7vw,34px); }
+  #fsStage .hub .small { font-size:clamp(10px,3.2vw,13px); }
+  .fs-cd { height:6px; width:min(94vw,62vh); max-width:540px; background:var(--panel-2); border-radius:999px; overflow:hidden; }
+  .fs-cd .cd-bar { border-radius:999px; }
+  .fs-legend { display:flex; gap:16px; justify-content:center; flex-wrap:wrap; font-size:12px; color:var(--slate-dim); }
+  .fs-legend span { display:inline-flex; align-items:center; gap:6px; }
+  .fs-legend i { width:10px; height:10px; border-radius:50%; }
+  body.playing { overflow:hidden; }
+
+  /* ---------- summary modal ---------- */
+  #summaryModal { position:fixed; inset:0; z-index:110; background:#0b0d13ee;
+    display:flex; align-items:center; justify-content:center; padding:24px; }
+  #summaryModal[hidden] { display:none !important; }
+  .sum-card { background:var(--panel); border:1px solid var(--line); border-radius:18px;
+    padding:30px 26px; max-width:400px; width:100%; text-align:center; box-shadow:0 20px 60px #000a; }
+  .sum-card h3 { margin:0 0 8px; font-size:12px; letter-spacing:.12em; text-transform:uppercase; color:var(--slate-dim); }
+  .sum-card .score { font-family:var(--mono); font-size:54px; font-weight:700; color:var(--accent); line-height:1; }
+  .sum-card .grid { display:grid; grid-template-columns:repeat(3,1fr); gap:18px 12px; margin:22px 0; }
+  .sum-card .grid b { font-family:var(--mono); font-size:20px; font-weight:600; color:var(--slate); }
+  .sum-card .grid small { display:block; font-size:9.5px; text-transform:uppercase; letter-spacing:.06em; color:var(--slate-faint); margin-top:4px; }
+  .sum-actions { display:flex; gap:10px; justify-content:center; }
+
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; border-radius:4px; }
+  @media (prefers-reduced-motion:reduce){ *{ transition:none !important; animation:none !important; } }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <div class="dot"></div>
+    <div>
+      <h1>Round Builder</h1>
+      <p>Design a round, then play it — clicking pucks is your "hit", reaction times are real.</p>
+    </div>
+  </div>
+  <button class="ble-btn" id="sendBtn">Send to puck</button>
+</header>
+
+<main>
+  <!-- ===================== LEFT: BUILDER ===================== -->
+  <section id="builder">
+    <div class="card">
+      <div class="card-h"><h2>Game</h2><span class="hint" id="logicHint">random</span></div>
+      <div class="card-body">
+        <div class="field">
+          <label>Light logic <span class="sub">how the next puck is chosen</span></label>
+          <div class="seg" id="logicSeg" role="group" aria-label="Light logic">
+            <button data-logic="random"      aria-pressed="true">Hit the light</button>
+            <button data-logic="focus"       aria-pressed="false">Focus</button>
+            <button data-logic="sequence"    aria-pressed="false">Sequence</button>
+            <button data-logic="all_at_once" aria-pressed="false">All at once</button>
+            <button data-logic="home_base"   aria-pressed="false">Home base</button>
+          </div>
+        </div>
+        <div class="field">
+          <label>Pucks in play <span class="sub">logical IDs 0…N−1</span></label>
+          <div class="stepper" role="group" aria-label="Pucks in play">
+            <button id="puckMinus" aria-label="One fewer puck">−</button>
+            <span class="val" id="puckVal">6</span>
+            <button id="puckPlus" aria-label="One more puck">+</button>
+          </div>
+        </div>
+        <div class="field">
+          <label id="targetLabel">Target colour <span class="sub">the puck to hit</span></label>
+          <div class="swatches" id="targetSwatches"></div>
+        </div>
+        <div class="field logic-only" data-for="focus">
+          <label>Distractor colours <span class="sub">pucks to ignore — tap to toggle</span></label>
+          <div class="swatches multi" id="distractorSwatches"></div>
+        </div>
+        <div class="field logic-only" data-for="focus">
+          <label>How many distractors light up</label>
+          <div class="stepper" role="group" aria-label="Distractor count">
+            <button id="distMinus">−</button><span class="val" id="distVal">3</span><button id="distPlus">+</button>
+          </div>
+        </div>
+        <div class="field logic-only" data-for="focus">
+          <label class="toggle">
+            <input type="checkbox" id="strikeOn" checked />
+            <span class="track"></span>
+            <span>End the round after <span id="strikeN">3</span> distractor hits</span>
+          </label>
+          <div class="row" style="margin-top:10px" id="strikeRow">
+            <div class="stepper" role="group" aria-label="Strike out count">
+              <button id="strikeMinus">−</button><span class="val" id="strikeVal">3</span><button id="strikePlus">+</button>
+            </div>
+          </div>
+        </div>
+        <div class="field logic-only" data-for="sequence">
+          <label>Cycles <span class="sub">times to walk the order</span></label>
+          <div class="stepper" role="group" aria-label="Cycles">
+            <button id="cycMinus">−</button><span class="val" id="cycVal">4</span><button id="cycPlus">+</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h"><h2>Timing &amp; end</h2></div>
+      <div class="card-body">
+        <div class="field">
+          <label>Ends after</label>
+          <div class="row">
+            <select id="endType" style="max-width:220px">
+              <option value="hits">A number of hits</option>
+              <option value="timeout_ms">A time limit</option>
+              <option value="hits_or_timeout">Hits or time, whichever first</option>
+            </select>
+          </div>
+          <div class="row" style="margin-top:12px; gap:18px; flex-wrap:wrap">
+            <div class="row" id="hitsWrap"><input type="number" id="endHits" value="15" min="1" /><span class="units">hits</span></div>
+            <div class="row" id="timeWrap" style="display:none"><input type="number" id="endTime" value="60" min="1" /><span class="units">seconds</span></div>
+          </div>
+        </div>
+        <div class="field">
+          <label>Response window <span class="sub">miss after this; 0 = wait forever</span></label>
+          <div class="row"><input type="number" id="window" value="2000" min="0" step="100" /><span class="units">ms</span></div>
+        </div>
+        <div class="field">
+          <label>Gap between lights</label>
+          <div class="row" style="gap:18px; flex-wrap:wrap">
+            <div class="row"><span class="units">min</span><input type="number" id="gapMin" value="400" min="0" step="50" /><span class="units">ms</span></div>
+            <div class="row"><span class="units">max</span><input type="number" id="gapMax" value="900" min="0" step="50" /><span class="units">ms</span></div>
+          </div>
+        </div>
+        <div class="field">
+          <label class="toggle">
+            <input type="checkbox" id="rtOn" checked />
+            <span class="track"></span>
+            <span>Record reaction time <span class="sub">measured on the puck</span></span>
+          </label>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================== RIGHT: PLAY + OUTPUT ===================== -->
+  <section>
+    <div class="card">
+      <div class="card-h"><h2>Play</h2><span class="hint" id="playHint">tap the lit pucks</span></div>
+      <div class="card-body" id="previewBody">
+        <div class="scorestrip" id="scorestrip"></div>
+        <div class="stage" id="stage"></div>
+        <div class="cd-wrap"><div class="cd-bar" id="cdBar"></div></div>
+        <div class="legend" id="legend"></div>
+        <div class="stage-actions">
+          <button class="play-btn" id="playBtn">Play round</button>
+          <button class="ghost-btn" id="stopBtn" style="display:none">Stop</button>
+        </div>
+        <div class="summary" id="summary" hidden></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-h">
+        <h2>Descriptor over BLE</h2>
+        <div class="tabs" role="group" aria-label="JSON view">
+          <button id="tabAnno" aria-pressed="true">Annotated</button>
+          <button id="tabRaw" aria-pressed="false">Raw</button>
+        </div>
+      </div>
+      <pre class="json" id="jsonOut"></pre>
+      <div class="copy-row">
+        <span class="size" id="jsonSize"></span>
+        <button class="ghost-btn" id="copyBtn">Copy raw JSON</button>
+      </div>
+      <details>
+        <summary>How this reaches the puck</summary>
+        <div class="card-body" style="border-top:1px solid var(--line)">
+          <p class="note">
+            The phone holds one BLE link — to the <strong>master puck</strong>. On <code>Send</code> we serialise this
+            descriptor and write it to the master's RX characteristic, chunked to the MTU. The master parses it once,
+            then runs the round over ESP-NOW. The game below is a faithful JS port of that same loop, so what you feel
+            here is what the firmware should do.
+          </p>
+          <pre class="json" style="margin-top:14px; max-height:none"><span class="tok-cmt">// production send — Web Bluetooth (needs HTTPS + a user gesture)</span>
+<span class="tok-bool">const</span> device = <span class="tok-bool">await</span> navigator.bluetooth.requestDevice({ filters:[{ services:[SERVICE_UUID] }] });
+<span class="tok-bool">const</span> server = <span class="tok-bool">await</span> device.gatt.connect();
+<span class="tok-bool">const</span> rx     = <span class="tok-bool">await</span> (<span class="tok-bool">await</span> server.getPrimaryService(SERVICE_UUID)).getCharacteristic(RX_UUID);
+<span class="tok-bool">const</span> bytes  = <span class="tok-bool">new</span> TextEncoder().encode(JSON.stringify(descriptor));
+<span class="tok-bool">for</span> (<span class="tok-bool">const</span> chunk <span class="tok-bool">of</span> chunkify(bytes, mtu)) <span class="tok-bool">await</span> rx.writeValueWithoutResponse(chunk);</pre>
+        </div>
+      </details>
+    </div>
+  </section>
+</main>
+
+<!-- ===================== FULLSCREEN GAME ===================== -->
+<div id="gameScreen" hidden>
+  <div class="fs-top">
+    <div class="fs-stats" id="fsScore"></div>
+    <button class="fs-exit" id="fsExit" aria-label="End round">&#10005;</button>
+  </div>
+  <div class="fs-body">
+    <div class="stage" id="fsStage"></div>
+    <div class="fs-cd"><div class="cd-bar" id="fsCdBar"></div></div>
+    <div class="fs-legend" id="fsLegend"></div>
+  </div>
+</div>
+
+<!-- ===================== SUMMARY MODAL ===================== -->
+<div id="summaryModal" hidden><div class="sum-card" id="sumCard"></div></div>
+
+<div id="toast"></div>
+
+<script>
+/* ============================================================
+   PALETTE + STATE
+   ============================================================ */
+const PALETTE = { green:[0,224,160], blue:[80,140,255], red:[240,70,70], amber:[245,177,76],
+                  violet:[200,120,255], cyan:[60,220,230], white:[240,240,245] };
+const PALETTE_LIST = Object.entries(PALETTE);
+const rgb = c => `rgb(${c[0]},${c[1]},${c[2]})`;
+const eq  = (a,b) => a[0]===b[0]&&a[1]===b[1]&&a[2]===b[2];
+const colorName = c => (PALETTE_LIST.find(([n,v])=>eq(v,c))||['target'])[0];
+
+const state = {
+  logic:'random', pucks:6,
+  targetColor:[0,224,160], distractorColors:[[240,70,70],[80,140,255]],
+  numDistractors:3, strikeOut:3, strikeEnabled:true, cycles:4,
+  endType:'hits', endHits:15, endTimeSec:60,
+  window:2000, gapMin:400, gapMax:900, recordRT:true,
+};
+
+/* ============================================================
+   DESCRIPTOR — single source of truth (what we send over BLE)
+   ============================================================ */
+function buildDescriptor(){
+  return {
+    schema_version:1, round_id:7, light_logic:state.logic,
+    pucks:Array.from({length:state.pucks},(_,i)=>i),
+    end_condition:buildEnd(),
+    stimulus:{ response_window_ms:state.window, inter_stimulus_ms:{ min:state.gapMin, max:state.gapMax } },
+    scoring:buildScoring(), params:buildParams()
+  };
+}
+function buildEnd(){
+  if(state.endType==='hits')       return { type:'hits', hits:state.endHits };
+  if(state.endType==='timeout_ms') return { type:'timeout_ms', timeout_ms:state.endTimeSec*1000 };
+  return { type:'hits_or_timeout', hits:state.endHits, timeout_ms:state.endTimeSec*1000 };
+}
+function buildScoring(){
+  const s = { hit_points:1, miss_points:0, record_reaction_time:state.recordRT };
+  if(state.logic==='focus') s.distractor_penalty = -1;
+  return s;
+}
+function buildParams(){
+  switch(state.logic){
+    case 'random': return { color:state.targetColor, no_immediate_repeat:true };
+    case 'focus': { const p = { target_color:state.targetColor, distractor_colors:state.distractorColors, num_distractors:state.numDistractors };
+                    if(state.strikeEnabled) p.strike_out = state.strikeOut; return p; }
+    case 'sequence': return { color:state.targetColor, order:Array.from({length:state.pucks},(_,i)=>i), cycles:state.cycles };
+    case 'all_at_once': return { color:state.targetColor };
+    case 'home_base': return { home_puck:0, home_color:[240,240,245], target_color:state.targetColor };
+  }
+}
+
+/* ============================================================
+   ANNOTATED JSON
+   ============================================================ */
+const COMMENTS = {
+  schema_version:'bump when the wire format changes; master rejects versions it does not know',
+  round_id:'echoed in every event + the final summary so the app can match them up',
+  light_logic:'picks the SELECT rule the master runs — everything below tunes it',
+  pucks:'logical IDs in play; master maps these to puck MAC addresses',
+  'end_condition.type':'hits | timeout_ms | hits_or_timeout',
+  'end_condition.hits':'stop after this many target hits',
+  'end_condition.timeout_ms':'hard stop after this long',
+  'stimulus.response_window_ms':'0 = wait forever; else a miss is logged after this',
+  'inter_stimulus_ms':'random gap before the next light (min == max for fixed)',
+  'scoring.distractor_penalty':'applied when a distractor is hit (focus only)',
+  'scoring.record_reaction_time':'pucks timestamp their own hits in synced-clock space',
+  'params.color':'RGB the target lights up',
+  'params.no_immediate_repeat':'never pick the same puck twice in a row',
+  'params.target_color':'RGB of the one puck you should hit',
+  'params.distractor_colors':'master picks one of these per distractor',
+  'params.num_distractors':'how many decoy pucks light alongside the target',
+  'params.strike_out':'round ends after this many distractor hits',
+  'params.order':'SELECT walks this list in order, then cycles',
+  'params.cycles':'how many times to repeat the order',
+  'params.home_puck':'the puck you always return to between targets',
+  'params.home_color':'RGB the home puck shows',
+  'params.target_color ':'',
+};
+function annotate(obj){
+  const lines = [], pad = n => '  '.repeat(n);
+  const val = v => Array.isArray(v) ? '['+v.join(', ')+']' : (typeof v==='string'?'"'+v+'"':String(v));
+  const cmt = k => COMMENTS[k] ? '   // '+COMMENTS[k] : '';
+  function walk(o,depth,prefix){
+    const keys = Object.keys(o);
+    keys.forEach((k,i)=>{
+      const full = prefix?prefix+'.'+k:k, v = o[k], comma = i<keys.length-1?',':'';
+      const expand = v && typeof v==='object' && !Array.isArray(v);
+      if(expand){ lines.push(pad(depth)+'"'+k+'": {'+cmt(full)); walk(v,depth+1,full); lines.push(pad(depth)+'}'+comma); }
+      else lines.push(pad(depth)+'"'+k+'": '+val(v)+comma+cmt(full));
+    });
+  }
+  lines.push('{'); walk(obj,1,''); lines.push('}');
+  return lines.join('\n');
+}
+function escapeHtml(s){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
+function highlight(text,annotated){
+  return escapeHtml(text).split('\n').map(line=>{
+    let code=line, comment='';
+    if(annotated){ const i=line.indexOf('// '); if(i>=0){ code=line.slice(0,i); comment=line.slice(i); } }
+    code = code
+      .replace(/"([^"]+)":/g,'<span class="tok-key">"$1"</span><span class="tok-punc">:</span>')
+      .replace(/: "([^"]*)"/g,': <span class="tok-str">"$1"</span>')
+      .replace(/\b(true|false)\b/g,'<span class="tok-bool">$1</span>')
+      .replace(/(-?\d+\.?\d*)/g,'<span class="tok-num">$1</span>')
+      .replace(/([{}\[\],])/g,'<span class="tok-punc">$1</span>');
+    return code + (comment?'<span class="tok-cmt">'+comment+'</span>':'');
+  }).join('\n');
+}
+
+/* ============================================================
+   RENDER — JSON, ring, legend, scoreboard
+   ============================================================ */
+let jsonView='anno';
+function renderJSON(){
+  const d = buildDescriptor();
+  const text = jsonView==='anno' ? annotate(d) : JSON.stringify(d,null,2);
+  document.getElementById('jsonOut').innerHTML = highlight(text, jsonView==='anno');
+  const bytes = new TextEncoder().encode(JSON.stringify(d)).length;
+  document.getElementById('jsonSize').textContent = bytes+' bytes over the wire · '+d.pucks.length+' pucks';
+}
+/* litMap: { id: {color:[r,g,b], role:'target'|'distractor'|'home'} } */
+function renderStage(litMap={}, clickable=false){
+  const stage = document.getElementById(game.stageId||'stage');
+  stage.innerHTML='';
+  const n = state.pucks;
+  for(let i=0;i<n;i++){
+    const a = (-Math.PI/2) + (i/n)*Math.PI*2;
+    const x = 50 + 42*Math.cos(a), y = 50 + 42*Math.sin(a);
+    const el = document.createElement('div');
+    el.className='puck'; el.dataset.id=i; el.style.left=x+'%'; el.style.top=y+'%'; el.textContent=i;
+    const lit = litMap[i];
+    if(lit){ el.classList.add('lit'); el.style.background=rgb(lit.color);
+      el.style.boxShadow='0 0 22px '+rgb(lit.color)+'cc, 0 0 0 1px #ffffff33'; }
+    if(clickable) el.classList.add('clickable');
+    stage.appendChild(el);
+  }
+  const hub = document.createElement('div');
+  hub.className='hub';
+  hub.innerHTML = `<div class="big">${game.hubBig||'Ready'}</div><div class="small">${game.hubSmall||labelForLogic()}</div>`;
+  stage.appendChild(hub);
+}
+function labelForLogic(){
+  return ({random:'hit the light', focus:'hit target · skip decoys', sequence:'follow the order',
+           all_at_once:'clear them all', home_base:'out and back'})[state.logic];
+}
+function renderLegend(){
+  let html;
+  if(state.logic==='focus'){
+    html = `<span><i style="background:${rgb(state.targetColor)}"></i>target — hit it</span>
+            <span><i style="background:${rgb(state.distractorColors[0]||[240,70,70])}"></i>distractor — skip it</span>`;
+  } else if(state.logic==='home_base'){
+    html = `<span><i style="background:${rgb(state.targetColor)}"></i>target</span>
+            <span><i style="background:rgb(240,240,245)"></i>home — return here</span>`;
+  } else {
+    html = `<span><i style="background:${rgb(state.targetColor)}"></i>target — hit it</span>`;
+  }
+  const a=document.getElementById('legend'); if(a) a.innerHTML=html;
+  const b=document.getElementById('fsLegend'); if(b) b.innerHTML=html;
+}
+function renderScore(){
+  const g = game, focus = state.logic==='focus';
+  let left;
+  if(state.endType==='hits') left = Math.max(0,g.endHits-g.hits)+' hits';
+  else if(state.endType==='timeout_ms') left = Math.max(0,Math.ceil((g.endMs-(performance.now()-g.startTime))/1000))+'s';
+  else left = Math.max(0,Math.ceil((g.endMs-(performance.now()-g.startTime))/1000))+'s';
+  const cells = [
+    ['Score', g.score, ''],
+    ['Hits', g.hits, 'good'],
+    ['Misses', g.misses, g.misses?'warn':''],
+  ];
+  if(focus) cells.push(['Strikes', g.strikes+(state.strikeEnabled?'/'+g.endStrikes:''), g.strikes?'bad':'']);
+  cells.push(['Left', g.active?left:'—', '']);
+  cells.push(['Last RT', g.lastReaction!=null?g.lastReaction+'ms':'—', g.lastReaction!=null?'good':'']);
+  const html = cells.map(([k,v,c])=>
+    `<div class="stat"><div class="v ${c}">${v}</div><div class="k">${k}</div></div>`).join('');
+  const a = document.getElementById('scorestrip'); if(a) a.innerHTML = html;
+  const b = document.getElementById('fsScore');    if(b) b.innerHTML = html;
+}
+
+/* ============================================================
+   GAME ENGINE — a JS port of the master's universal step loop
+   ============================================================ */
+const game = {
+  active:false, desc:null, startTime:0,
+  hits:0, misses:0, distractorHits:0, strikes:0, score:0,
+  reactions:[], lastReaction:null,
+  stim:null, lightOnTime:0, windowTimer:null, gapTimer:null,
+  endHits:Infinity, endMs:Infinity, endStrikes:Infinity,
+  seqIdx:0, seqTotal:Infinity, lastTarget:-1, homePhase:'target',
+  hubBig:null, hubSmall:null,
+  stageId:'stage', cdId:'cdBar', stoppedByUser:false,
+};
+const rand = n => Math.floor(Math.random()*n);
+const sample = (arr,k) => arr.slice().sort(()=>Math.random()-0.5).slice(0,k);
+
+function startGame(){
+  const d = buildDescriptor();          // snapshot — mid-game edits won't disturb the round
+  Object.assign(game,{
+    active:true, desc:d, startTime:performance.now(),
+    hits:0, misses:0, distractorHits:0, strikes:0, score:0,
+    reactions:[], lastReaction:null, stim:null,
+    seqIdx:0, lastTarget:-1, homePhase:'target', hubBig:'GO', hubSmall:null,
+    endHits:(d.end_condition.hits ?? Infinity),
+    endMs:(d.end_condition.timeout_ms ?? Infinity),
+    endStrikes:(d.params.strike_out ?? Infinity),
+    seqTotal:(d.light_logic==='sequence' ? d.params.order.length*d.params.cycles : Infinity),
+  });
+  game.stageId='fsStage'; game.cdId='fsCdBar'; game.stoppedByUser=false;
+  enterGameScreen();
+  renderLegend();
+  clearInterval(game.hud);
+  game.hud = setInterval(()=>{ renderScore(); if(game.active && performance.now()-game.startTime >= game.endMs) endGame(); }, 120);
+  nextStimulus(120);
+}
+
+/* show / hide the full-viewport game surface */
+function enterGameScreen(){
+  document.getElementById('summaryModal').hidden = true;
+  const gs = document.getElementById('gameScreen');
+  gs.hidden = false;
+  document.body.classList.add('playing');
+  // real fullscreen where supported (Play is a user gesture); harmless if it fails
+  try { const fn = gs.requestFullscreen || gs.webkitRequestFullscreen; if(fn){ const p = fn.call(gs); if(p&&p.catch) p.catch(()=>{}); } } catch(e){}
+}
+function exitGameScreen(){
+  document.getElementById('gameScreen').hidden = true;
+  document.body.classList.remove('playing');
+  try { if(document.fullscreenElement && document.exitFullscreen) document.exitFullscreen(); } catch(e){}
+  game.stageId='stage'; game.cdId='cdBar';
+  document.getElementById('playBtn').textContent='Play round';
+  renderStage({}, false); renderScore();
+}
+
+function endConditionMet(){
+  if(game.hits >= game.endHits) return true;
+  if(performance.now()-game.startTime >= game.endMs) return true;
+  if(game.strikes >= game.endStrikes) return true;
+  if(game.seqIdx >= game.seqTotal) return true;
+  return false;
+}
+
+/* SELECT + PRESENT — builds the next stimulus per light logic */
+function nextStimulus(delay){
+  clearTimeout(game.gapTimer);
+  game.hubBig='…'; game.hubSmall='';
+  renderStage({}, false); renderScore();
+  game.gapTimer = setTimeout(()=>{
+    if(!game.active) return;
+    if(endConditionMet()) return endGame();
+
+    const n = state.pucks, ids = Array.from({length:n},(_,i)=>i);
+    let lit = {}, targets = new Set(), distractors = new Set(), mode='hit_one', countsAsHit=true, prompt='';
+
+    if(state.logic==='random'){
+      let t; do { t = rand(n); } while(state.pucks>1 && game.desc.params.no_immediate_repeat && t===game.lastTarget);
+      game.lastTarget=t; targets.add(t); lit[t]={color:state.targetColor,role:'target'}; prompt='hit it';
+    }
+    else if(state.logic==='sequence'){
+      const order = game.desc.params.order;
+      const t = order[game.seqIdx % order.length];
+      targets.add(t); lit[t]={color:state.targetColor,role:'target'}; prompt='follow the order';
+    }
+    else if(state.logic==='focus'){
+      const k = Math.min(state.numDistractors, n-1);
+      const chosen = sample(ids, 1+k);
+      const t = chosen[0]; targets.add(t); lit[t]={color:state.targetColor,role:'target'};
+      chosen.slice(1).forEach(d=>{ distractors.add(d);
+        lit[d]={color:state.distractorColors[rand(state.distractorColors.length)]||[240,70,70],role:'distractor'}; });
+      prompt='hit the '+colorName(state.targetColor);
+    }
+    else if(state.logic==='all_at_once'){
+      mode='hit_all';
+      ids.forEach(i=>{ targets.add(i); lit[i]={color:state.targetColor,role:'target'}; });
+      prompt='hit them all';
+    }
+    else if(state.logic==='home_base'){
+      const home = game.desc.params.home_puck;
+      if(game.homePhase==='target'){
+        let t; do { t = rand(n); } while(t===home);
+        targets.add(t); lit[t]={color:state.targetColor,role:'target'};
+        lit[home]={color:[240,240,245],role:'home'};
+        prompt='hit the target';
+      } else { // return home — required, but not counted as a hit
+        targets.add(home); lit[home]={color:[240,240,245],role:'target'};
+        countsAsHit=false; prompt='back to home';
+      }
+    }
+
+    game.stim = { lit, targets, distractors, mode, countsAsHit, remaining:new Set(targets) };
+    game.lightOnTime = performance.now();
+    game.hubBig='HIT'; game.hubSmall=prompt;
+    renderStage(lit, true);
+
+    // response window → miss on timeout
+    armCountdown(state.window);
+    clearTimeout(game.windowTimer);
+    if(state.window>0) game.windowTimer = setTimeout(onTimeout, state.window);
+  }, delay ?? gapMs());
+}
+function gapMs(){ const lo=Math.min(state.gapMin,state.gapMax), hi=Math.max(state.gapMin,state.gapMax); return lo+Math.random()*(hi-lo); }
+
+/* AWAIT — player clicks a puck */
+function onPuckClick(id){
+  if(!game.active || !game.stim) return;
+  const s = game.stim;
+  if(!s.lit[id]) return;                      // clicked a dark puck — ignore
+  const el = document.querySelector(`.puck[data-id="${id}"]`);
+
+  // distractor (focus): penalty + strike, then move on
+  if(s.distractors.has(id)){
+    game.distractorHits++; game.strikes++;
+    game.score += (game.desc.scoring.distractor_penalty||0);
+    flash(el,'flash-bad');
+    resolve();
+    return;
+  }
+
+  // lit but NOT the target for this step — e.g. the home puck shown only as a
+  // reference during the "go to target" phase. A wrong press: no score, no advance.
+  if(!s.targets.has(id)){
+    flash(el,'flash-bad');
+    return;
+  }
+
+  // a real target hit
+  if(s.mode==='hit_all'){
+    if(!s.remaining.has(id)) return;          // already cleared
+    registerHit(id, el);
+    s.remaining.delete(id);
+    el.style.boxShadow='0 0 0 1px #ffffff22'; el.style.background='#20242e'; el.classList.remove('clickable');
+    if(s.remaining.size===0) resolve();
+  } else {
+    if(s.countsAsHit) registerHit(id, el); else flash(el,'flash-good');
+    if(state.logic==='home_base') game.homePhase = (game.homePhase==='target') ? 'home' : 'target';
+    else game.seqIdx++;
+    resolve();
+  }
+}
+function registerHit(id, el){
+  const rt = Math.round(performance.now()-game.lightOnTime);
+  if(game.desc.scoring.record_reaction_time) game.reactions.push(rt);
+  game.lastReaction = rt;
+  game.hits++; game.score += (game.desc.scoring.hit_points||1);
+  flash(el,'flash-good');
+}
+function flash(el,cls){ if(!el) return; el.classList.add(cls); setTimeout(()=>el && el.classList.remove(cls),350); }
+
+/* RESOLVE → GAP → next */
+function resolve(){
+  clearTimeout(game.windowTimer);
+  game.stim=null; renderScore();
+  if(endConditionMet()) return endGame();
+  nextStimulus();
+}
+function onTimeout(){
+  if(!game.active || !game.stim) return;
+  const s = game.stim;
+  const missed = s.mode==='hit_all' ? s.remaining.size : 1;
+  game.misses += missed; game.score += (game.desc.scoring.miss_points||0)*missed;
+  if(state.logic==='sequence') game.seqIdx++;
+  if(state.logic==='home_base') game.homePhase='target';
+  game.lastReaction=null;
+  resolve();
+}
+
+/* countdown bar */
+function armCountdown(ms){
+  const bar = document.getElementById(game.cdId||'cdBar');
+  if(!bar) return;
+  if(ms<=0){ bar.style.transition='none'; bar.style.width='100%'; return; }
+  bar.style.transition='none'; bar.style.width='100%';
+  // force reflow so the next transition runs
+  void bar.offsetWidth;
+  bar.style.transition=`width ${ms}ms linear`; bar.style.width='0%';
+}
+
+function endGame(){
+  game.active=false;
+  clearTimeout(game.windowTimer); clearTimeout(game.gapTimer); clearInterval(game.hud);
+  game.stim=null;
+  const bar = document.getElementById(game.cdId||'cdBar');
+  if(bar){ bar.style.transition='none'; bar.style.width='100%'; }
+  const stopped = game.stoppedByUser;
+  exitGameScreen();                 // leave the game screen → back to the homepage
+  if(!stopped) showSummary();       // completed a round: show the result over the homepage
+}
+function stopGame(){ if(game.active){ game.stoppedByUser=true; endGame(); } }
+
+/* ROUND_SUMMARY — what the master would stream back at the end */
+function showSummary(){
+  const r = game.reactions, focus = state.logic==='focus';
+  const avg = r.length ? Math.round(r.reduce((a,b)=>a+b,0)/r.length) : '—';
+  const best = r.length ? Math.min(...r) : '—';
+  const attempts = game.hits + game.misses + game.distractorHits;
+  const acc = attempts ? Math.round(100*game.hits/attempts) : 0;
+  const grid = [
+    [game.hits,'Hits'], [game.misses,'Misses'], [acc+'%','Accuracy'],
+    [avg+(r.length?'ms':''),'Avg react'], [best+(r.length?'ms':''),'Best react'],
+    [focus ? game.distractorHits : r.length, focus ? 'Bad hits' : 'Timed'],
+  ];
+  document.getElementById('sumCard').innerHTML = `<h3>Round summary</h3>
+    <div class="score">${game.score}</div>
+    <div class="grid">${grid.map(([v,k])=>`<div><b>${v}</b><small>${k}</small></div>`).join('')}</div>
+    <div class="sum-actions">
+      <button class="ghost-btn" id="sumClose">Back to home</button>
+      <button class="play-btn" id="sumAgain">Play again</button>
+    </div>`;
+  document.getElementById('summaryModal').hidden = false;
+  document.getElementById('sumAgain').onclick = ()=>{ document.getElementById('summaryModal').hidden=true; startGame(); };
+  document.getElementById('sumClose').onclick = ()=>{ document.getElementById('summaryModal').hidden=true; };
+}
+
+/* ============================================================
+   CONTROLS
+   ============================================================ */
+function syncLogicVisibility(){
+  document.querySelectorAll('.logic-only').forEach(el=> el.classList.toggle('show', el.dataset.for===state.logic));
+  document.getElementById('logicHint').textContent = state.logic;
+  document.getElementById('targetLabel').innerHTML = state.logic==='focus'
+    ? 'Target colour <span class="sub">the one to hit</span>'
+    : 'Target colour <span class="sub">the puck to hit</span>';
+}
+function buildSwatches(){
+  const t = document.getElementById('targetSwatches'), d = document.getElementById('distractorSwatches');
+  t.innerHTML=''; d.innerHTML='';
+  PALETTE_LIST.forEach(([name,c])=>{
+    const b = document.createElement('button');
+    b.className='swatch'; b.style.background=rgb(c); b.title=name;
+    b.setAttribute('aria-pressed', eq(c,state.targetColor));
+    b.onclick=()=>{ state.targetColor=c; refresh(); };
+    t.appendChild(b);
+    const b2 = document.createElement('button');
+    b2.className='swatch multi'; b2.style.background=rgb(c); b2.title=name;
+    b2.setAttribute('aria-pressed', state.distractorColors.some(x=>eq(x,c)));
+    b2.onclick=()=>{ const has=state.distractorColors.some(x=>eq(x,c));
+      state.distractorColors = has ? state.distractorColors.filter(x=>!eq(x,c)) : [...state.distractorColors,c];
+      if(state.distractorColors.length===0) state.distractorColors=[c];
+      refresh(); };
+    d.appendChild(b2);
+  });
+}
+function stepper(minusId,plusId,valId,key,min,max){
+  const upd = delta=>{ state[key]=Math.max(min,Math.min(max,state[key]+delta));
+    document.getElementById(valId).textContent=state[key]; refresh(); };
+  document.getElementById(minusId).onclick=()=>upd(-1);
+  document.getElementById(plusId).onclick =()=>upd(+1);
+}
+function refresh(){
+  if(state.numDistractors > state.pucks-1) state.numDistractors = Math.max(1,state.pucks-1);
+  document.getElementById('distVal').textContent = state.numDistractors;
+  buildSwatches(); renderLegend();
+  if(!game.active){ renderStage({}, false); renderScore(); }
+  renderJSON();
+  document.getElementById('strikeN').textContent = state.strikeOut;
+}
+function init(){
+  document.querySelectorAll('#logicSeg button').forEach(b=>{
+    b.onclick=()=>{ state.logic=b.dataset.logic;
+      document.querySelectorAll('#logicSeg button').forEach(x=>x.setAttribute('aria-pressed', x===b));
+      syncLogicVisibility(); refresh(); };
+  });
+  stepper('puckMinus','puckPlus','puckVal','pucks',2,16);
+  stepper('distMinus','distPlus','distVal','numDistractors',1,8);
+  stepper('strikeMinus','strikePlus','strikeVal','strikeOut',1,9);
+  stepper('cycMinus','cycPlus','cycVal','cycles',1,20);
+  document.getElementById('strikeOn').onchange=e=>{ state.strikeEnabled=e.target.checked;
+    document.getElementById('strikeRow').style.opacity=e.target.checked?'1':'.4'; refresh(); };
+  document.getElementById('rtOn').onchange=e=>{ state.recordRT=e.target.checked; refresh(); };
+  document.getElementById('endType').onchange=e=>{ state.endType=e.target.value;
+    document.getElementById('hitsWrap').style.display = state.endType!=='timeout_ms'?'flex':'none';
+    document.getElementById('timeWrap').style.display = state.endType!=='hits'?'flex':'none'; refresh(); };
+  const bindNum=(id,key)=>document.getElementById(id).oninput=e=>{ state[key]=parseInt(e.target.value)||0; refresh(); };
+  bindNum('endHits','endHits'); bindNum('endTime','endTimeSec'); bindNum('window','window');
+  bindNum('gapMin','gapMin'); bindNum('gapMax','gapMax');
+
+  document.getElementById('tabAnno').onclick=()=>setView('anno');
+  document.getElementById('tabRaw').onclick =()=>setView('raw');
+  document.getElementById('copyBtn').onclick=()=>{ const raw=JSON.stringify(buildDescriptor(),null,2);
+    navigator.clipboard?.writeText(raw).then(()=>showToast('Raw JSON copied'),()=>showToast('Copy blocked — select the text')); };
+  document.getElementById('sendBtn').onclick=fakeSend;
+  document.getElementById('playBtn').onclick=startGame;
+  document.getElementById('stopBtn').onclick=stopGame;
+
+  // delegated puck-hit listeners for both stages (covers mouse + touch)
+  document.getElementById('stage').addEventListener('pointerdown', e=>{
+    const p = e.target.closest('.puck'); if(!p) return; onPuckClick(+p.dataset.id);
+  });
+  document.getElementById('fsStage').addEventListener('pointerdown', e=>{
+    const p = e.target.closest('.puck'); if(!p) return; onPuckClick(+p.dataset.id);
+  });
+  document.getElementById('fsExit').onclick = stopGame;
+
+  syncLogicVisibility(); refresh();
+}
+function setView(v){ jsonView=v;
+  document.getElementById('tabAnno').setAttribute('aria-pressed', v==='anno');
+  document.getElementById('tabRaw').setAttribute('aria-pressed', v==='raw'); renderJSON(); }
+function fakeSend(){ const bytes=new TextEncoder().encode(JSON.stringify(buildDescriptor())).length;
+  const chunks=Math.ceil(bytes/180);
+  showToast(`Sent to master · ${bytes} bytes in ${chunks} chunk${chunks>1?'s':''} · round armed`); }
+let toastTimer;
+function showToast(html){ const t=document.getElementById('toast'); t.innerHTML=html; t.classList.add('show');
+  clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.classList.remove('show'),2600); }
+
+init();
+</script>
+</body>
+</html>
